@@ -3,20 +3,22 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import Groq from 'groq-sdk';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
 
-dotenv.config();
+dotenv.config({ path: fileURLToPath(new URL('.env', import.meta.url)) });
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // Connect to Groq
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY
-});
+const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
+const allowedOrigins = (process.env.CLIENT_ORIGINS || 'http://localhost:5173').split(',').map(value => value.trim());
 
 // Middleware
 app.use(cors({
-  origin: 'http://localhost:5173'
+  origin: allowedOrigins
 }));
 
 app.use(express.json({ limit: '100kb' }));
@@ -46,7 +48,7 @@ Do not invent live weather information or current facts.
 `;
 
 // Test server connection
-app.get('/', (req, res) => {
+app.get('/api/health', (req, res) => {
   res.json({
     message: 'Pandora backend is running!',
     provider: 'Groq',
@@ -57,7 +59,7 @@ app.get('/', (req, res) => {
 // AI chat endpoint
 app.post('/api/chat', async (req, res) => {
   try {
-    const { message, history = [] } = req.body;
+    const { message, history = [] } = req.body || {};
 
     if (typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({
@@ -82,6 +84,8 @@ app.post('/api/chat', async (req, res) => {
         role: item.role,
         content: item.text
       }));
+
+    if (!groq) return res.status(503).json({ error: 'AI service is not configured.' });
 
     const completion = await groq.chat.completions.create({
       model: 'openai/gpt-oss-120b',
@@ -126,9 +130,17 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// Start server
-app.listen(PORT, '127.0.0.1', () => {
+// Serve the production frontend from the same origin when built.
+const dist = fileURLToPath(new URL('../client/dist/', import.meta.url));
+if (existsSync(path.join(dist, 'index.html'))) app.use(express.static(dist));
+else app.get('/', (req, res) => res.redirect('/api/health'));
+
+export { app };
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+app.listen(PORT, process.env.HOST || '0.0.0.0', () => {
   console.log(
     `Pandora server running at http://localhost:${PORT}`
   );
 });
+
+}

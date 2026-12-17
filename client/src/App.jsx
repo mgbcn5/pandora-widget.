@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   ArrowUp,
   ArrowUpRight,
@@ -16,8 +16,9 @@ import HistoryPage from './pages/History';
 import Chat from './pages/Chat';
 import Saved from './pages/Saved';
 import Profile from './pages/Profile';
-import { askPandora } from './api';
-import { getWeather } from './weather';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { useNavigation } from './hooks/useNavigation';
+import { useConversations } from './hooks/useConversations';
 import VoiceButton from './components/VoiceButton';
 import PandoraLogo from './components/PandoraLogo';
 import './App.css';
@@ -31,39 +32,10 @@ const defaultPreferences = {
 
 function App() {
   const [message, setMessage] = useState('');
-  const [activePage, setActivePage] = useState('home');
-  const [previousPage, setPreviousPage] = useState('home');
-  const [activeChatId, setActiveChatId] = useState(null);
-  const [loadingChats, setLoadingChats] = useState([]);
 
-  // Load conversations
-  const [conversations, setConversations] = useState(() => {
-    try {
-      const saved = localStorage.getItem('pandora-conversations');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  // Load bookmarks
-  const [bookmarks, setBookmarks] = useState(() => {
-    try {
-      const saved = localStorage.getItem('pandora-bookmarks');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
+  const [bookmarks, setBookmarks] = useLocalStorage('pandora-bookmarks', []);
   // Load personal preferences
-  const [preferences, setPreferences] = useState(() => {
-    try {
-      const saved = localStorage.getItem('pandora-preferences');
-
-      if (!saved) return defaultPreferences;
-
-      const stored = JSON.parse(saved);
+  const [preferences, setPreferences] = useLocalStorage('pandora-preferences', defaultPreferences, stored => {
 
       const measurement =
         stored.measurement === 'imperial' ||
@@ -80,126 +52,12 @@ function App() {
         temperature: measurement === 'imperial' ? 'f' : 'c'
       };
 
-    } catch {
-      return defaultPreferences;
-    }
   });
 
-  // Save conversations
-  useEffect(() => {
-    localStorage.setItem(
-      'pandora-conversations',
-      JSON.stringify(conversations)
-    );
-  }, [conversations]);
-
-  // Save bookmarks
-  useEffect(() => {
-    localStorage.setItem(
-      'pandora-bookmarks',
-      JSON.stringify(bookmarks)
-    );
-  }, [bookmarks]);
-
-  // Save preferences
-  useEffect(() => {
-    localStorage.setItem(
-      'pandora-preferences',
-      JSON.stringify(preferences)
-    );
-  }, [preferences]);
-
-  const activeChat = conversations.find(
-    chat => chat.id === activeChatId
-  );
-
-  // Keep the correct navigation tab highlighted
-  const activeTab =
-    activePage === 'chat' ? previousPage : activePage;
-
-  // Request an AI or weather response
-  async function generateReply(chatId, text, history = []) {
-    setLoadingChats(previous => [...previous, chatId]);
-
-    try {
-      let reply;
-      let weather = null;
-
-      const isWeatherRequest =
-        /\b(weather|temperature|forecast)\b/i.test(text);
-
-      if (isWeatherRequest) {
-        const cityMatch = text.match(
-          /\bin\s+(.+?)(?:\s+today|\s+right now|[?!.]|$)/i
-        );
-
-        const city = cityMatch
-          ? cityMatch[1].trim()
-          : 'Calgary';
-
-        weather = await getWeather(
-          city,
-          preferences.measurement
-        );
-
-        reply = `Here's the current weather in ${weather.city}! It's ${weather.temperature}${weather.unit} with ${weather.condition.toLowerCase()} conditions.`;
-
-      } else {
-        const validHistory = history.filter(
-          item => !item.error
-        );
-
-        reply = await askPandora(text, validHistory);
-      }
-
-      setConversations(previous =>
-        previous.map(chat =>
-          chat.id === chatId
-            ? {
-                ...chat,
-                updatedAt: new Date().toISOString(),
-                messages: [
-                  ...chat.messages,
-                  {
-                    role: 'assistant',
-                    text: reply,
-                    weather
-                  }
-                ]
-              }
-            : chat
-        )
-      );
-
-    } catch (error) {
-      console.error('Pandora error:', error);
-
-      setConversations(previous =>
-        previous.map(chat =>
-          chat.id === chatId
-            ? {
-                ...chat,
-                messages: [
-                  ...chat.messages,
-                  {
-                    role: 'assistant',
-                    text: error.message ||
-                      "I'm having trouble connecting. Please try again.",
-                    error: true
-                  }
-                ]
-              }
-            : chat
-        )
-      );
-
-    } finally {
-      setLoadingChats(previous =>
-        previous.filter(id => id !== chatId)
-      );
-    }
-  }
-
+  const { conversations, setConversations, loadingChats, setLoadingChats, generateReply, sendChatMessage } = useConversations(preferences);
+  const { activePage, activeChatId, previousPage, navigate, openConversation } = useNavigation();
+  const activeChat = conversations.find(chat => chat.id === activeChatId);
+  const activeTab = activePage === 'chat' ? previousPage : activePage;
   // Start a new conversation
   function startChat(text) {
     const trimmedText = text.trim();
@@ -219,10 +77,8 @@ function App() {
     };
 
     setConversations(previous => [newChat, ...previous]);
-    setActiveChatId(newChat.id);
     setMessage('');
-    setPreviousPage('home');
-    setActivePage('chat');
+    openConversation(newChat.id, 'home');
 
     generateReply(newChat.id, trimmedText);
   }
@@ -230,33 +86,6 @@ function App() {
   function handleSend(e) {
     e.preventDefault();
     startChat(message);
-  }
-
-  // Send a follow-up message
-  function sendChatMessage(chatId, text) {
-    const trimmedText = text.trim();
-
-    if (!trimmedText || loadingChats.includes(chatId)) {
-      return;
-    }
-
-    const currentChat = conversations.find(
-      chat => chat.id === chatId
-    );
-
-    if (!currentChat) return;
-
-    const history = currentChat.messages;
-
-    updateChat(chatId, [
-      ...history,
-      {
-        role: 'user',
-        text: trimmedText
-      }
-    ]);
-
-    generateReply(chatId, trimmedText, history);
   }
 
   // Open a previous conversation
@@ -272,18 +101,12 @@ function App() {
       return;
     }
 
-    // Remember where the conversation was opened
-    if (activePage !== 'chat') {
-      setPreviousPage(activePage);
-    }
-
-    setActiveChatId(id);
-    setActivePage('chat');
+    openConversation(id, activePage === 'chat' ? previousPage : activePage);
   }
 
   // Return to the previous page
   function goBack() {
-    setActivePage(previousPage);
+    navigate(previousPage);
   }
 
   // Delete a conversation
@@ -297,32 +120,11 @@ function App() {
     );
 
     if (activeChatId === id) {
-      setActiveChatId(null);
 
       if (activePage === 'chat') {
-        setActivePage('history');
+        navigate('history');
       }
     }
-  }
-
-  // Update conversation messages
-  function updateChat(id, messages) {
-    setConversations(previous => {
-      const updatedChat = previous.find(
-        chat => chat.id === id
-      );
-
-      if (!updatedChat) return previous;
-
-      return [
-        {
-          ...updatedChat,
-          messages,
-          updatedAt: new Date().toISOString()
-        },
-        ...previous.filter(chat => chat.id !== id)
-      ];
-    });
   }
 
   // Add or remove bookmarks
@@ -507,6 +309,10 @@ function App() {
         />
       )}
 
+      {activePage === 'chat' && !activeChat && (
+        <main className="dashboard"><p>Conversation unavailable on this device.</p><button onClick={() => navigate('history')}>View history</button></main>
+      )}
+
       {/* History Page */}
       {activePage === 'history' && (
         <HistoryPage
@@ -541,7 +347,7 @@ function App() {
 
         <button
           className={activeTab === 'home' ? 'active' : ''}
-          onClick={() => setActivePage('home')}
+          onClick={() => navigate('home')}
           aria-current={
             activePage === 'home' ? 'page' : undefined
           }
@@ -552,7 +358,7 @@ function App() {
 
         <button
           className={activeTab === 'history' ? 'active' : ''}
-          onClick={() => setActivePage('history')}
+          onClick={() => navigate('history')}
           aria-current={
             activePage === 'history' ? 'page' : undefined
           }
@@ -563,7 +369,7 @@ function App() {
 
         <button
           className={activeTab === 'saved' ? 'active' : ''}
-          onClick={() => setActivePage('saved')}
+          onClick={() => navigate('saved')}
           aria-current={
             activePage === 'saved' ? 'page' : undefined
           }
@@ -574,7 +380,7 @@ function App() {
 
         <button
           className={activeTab === 'profile' ? 'active' : ''}
-          onClick={() => setActivePage('profile')}
+          onClick={() => navigate('profile')}
           aria-current={
             activePage === 'profile' ? 'page' : undefined
           }
