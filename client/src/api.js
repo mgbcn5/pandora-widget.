@@ -1,5 +1,5 @@
 
-const API_URL = 'http://localhost:3001/api/chat';
+const API_URL = `${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}/api/chat`;
 
 export async function askPandora(message, history = []) {
   const response = await fetch(API_URL, {

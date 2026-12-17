@@ -77,72 +77,60 @@ Weather requests are handled through the Open-Meteo API, allowing users to view 
 
 Conversations, saved responses, and user preferences are stored locally so users can return to them after refreshing the widget.
 
-## How to Run
+## How to Run (Phase 3)
 
-### Requirements
+Use Node.js 24.15 or newer in the 24.x series, npm, internet access, and a Groq API key.
 
-- Node.js
-- npm
-- A valid Groq API key
-- Internet connection
+1. From the repository root, run `npm run setup` to install both locked dependency sets.
+2. Copy `server/.env.example` to `server/.env` and enter your Groq API key. Keep the file private.
+3. Run `npm run dev` from the root. Open http://localhost:5173. The Vite proxy forwards `/api` requests to port 3001. Keep the default backend port for local development.
+4. Alternatively, run `npm --prefix server start` and `npm --prefix client run dev` in separate terminals.
 
-### Backend
+For a separately hosted backend, copy `client/.env.example` to `client/.env` and set `VITE_API_URL` to the backend origin (without `/api/chat`). Set `CLIENT_ORIGINS` on the backend to the allowed frontend origin(s), separated by commas. Rebuild the frontend after changing its environment variables.
 
-From the main project folder, run:
+## Phase 3 — Emerging technology integration
 
-```bash
-cd server
-npm install
-```
+GitHub Actions was selected because it integrates with the existing GitHub repository and npm-based React/Express stack without changing the interface. A frontend framework migration or Python backend rewrite would require more changes to working features. Dependabot complements the workflow by proposing weekly dependency updates for both packages and the workflow actions themselves.
 
-Create a `.env` file inside the server folder and add your Groq API key.
+Integration steps:
 
-```env
-GROQ_API_KEY=your_api_key_here
-PORT=3001
-```
+1. Add `.github/workflows/ci.yml` to install dependencies from lockfiles, run frontend and backend tests, and build the frontend on pushes and pull requests.
+2. Add `.github/dependabot.yml` to propose dependency updates. Review the proposed changes and CI results before merging; updates are not automatically merged.
+3. Correct the backend entry point and start script, remove the unused OpenAI dependency and redundant root dependency, and add coordinated root scripts.
+4. Replace fixed API configuration with a development proxy and environment variables. Serve the built frontend from Express for same-origin production hosting.
+5. Extract conversation, storage and navigation logic into hooks. Hash-based routing supports direct links and browser history without introducing a routing dependency. Preserve the original interface and storage keys.
+6. Add tests for chat request formatting, error handling, navigation and backend validation.
 
-Start the backend:
+### Reflective analysis (review and personalize before submission)
 
-```bash
-node index.mjs
-```
+The main benefit of the workflow is that checks can run consistently whenever code changes, rather than relying on someone remembering to run them manually. Dependabot makes it easier to notice outdated packages, while lockfiles help keep installations reproducible. These changes are intended to improve maintainability and reduce regressions, not to directly speed up AI responses. A challenge during preparation was that the package registry was unavailable in the editing environment, so the new workflow and tests still need to be verified on GitHub or locally. Automated checks cannot replace real-device testing, and dependency updates still need review. Future improvements could include browser-based end-to-end tests and controlled deployment automation.
 
-### Frontend
+## Testing and verification
 
-Open another terminal from the main project folder.
+Run from the repository root:
 
 ```bash
-cd client
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173` in your browser.
-
-Both the frontend and backend need to be running for the AI chatbot to work.
-
-## Testing
-
-Testing was an important part of developing Pandora. The main areas for testing include the chatbot, weather information, navigation, saved responses, user preferences, and responsive layouts.
-
-I also used Vitest to create automated tests for the weather feature.
-
-All five automated weather tests passed, covering:
-
-- Metric temperature and wind speed units
-- Imperial temperature and wind speed units
-- Weather information and condition formatting
-- Invalid city searches
-- Failed API requests
-
-The following commands can be run from the client folder to check the code, run automated tests, and verify the production build:
-
-```bash
-npm run lint
-npm run test
+npm test
 npm run build
+npm run lint
 ```
+
+The five existing weather tests are retained. New tests cover chat request formatting and errors, route parsing, and backend health and invalid inputs. The CI workflow runs tests and the build; lint is a separate manual check. No real Groq key is needed for the automated tests.
+
+Phase 3 verification is pending: dependencies could not be downloaded in the editing environment. Do not report the new tests as passed until they run successfully. After starting the application, verify:
+
+- `/api/health` at http://localhost:3001 returns JSON.
+- A real chat message returns a Groq response and follow-up context works.
+- Weather quick action, invalid city, measurement settings and voice input work as expected.
+- History, saved responses, theme and preferences survive refresh.
+- Direct hash links and browser back/forward work; missing conversations show a fallback.
+- GitHub Actions reports successful tests and build.
+
+Record actual results, date and browser in the README before submitting.
+
+## Deployment
+
+A single Node web service can host both the frontend and backend. For example, on Render, connect the GitHub repository, choose Node 24.15+ (24.x), set build command `npm run setup && npm run build`, and start command `npm start`. Set `GROQ_API_KEY` as a secret environment variable; let the host provide `PORT`. Leave `VITE_API_URL` blank for same-origin hosting. Verify `/api/health` and a real chat request on the deployed HTTPS URL. Before unrestricted public access, add authentication or rate limiting and configure provider usage limits to protect the API quota. Deployment is not yet performed; insert the actual deployed URL here after verification.
 
 ## Development Challenges
 
@@ -188,7 +176,8 @@ The project is separated into frontend and backend folders to make future update
 - `client/src/components` — Reusable interface components.
 - `client/src/pages` — Individual widget pages.
 - `client/src/assets` — Logos and visual assets.
-- `client/src/App.jsx` — Main application logic and navigation.
+- `client/src/App.jsx` — Main interface and coordination.
+- `client/src/hooks` — Conversation, persistence and navigation logic.
 - `client/src/App.css` — Widget styling and responsive layouts.
 - `client/src/weather.js` — Weather API integration.
 - `client/src/api.js` — Communication with the backend.
@@ -238,5 +227,5 @@ Overall, this project helped me gain more confidence in web development while ap
 ## Project Information
 
 - School: Southern Alberta Institute of Technology (SAIT)
-- Project: AI Widget — Phase 2
+- Project: AI Widget — Phase 3
 - Group: 5

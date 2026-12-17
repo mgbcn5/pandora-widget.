@@ -1,5 +1,13 @@
 {
-  "dependencies": {
-    "lucide-react": "^1.86.0"
+  "name": "pandora-widget",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix client && npm ci --prefix server",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm --prefix client test && npm --prefix server test",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "lint": "npm --prefix client run lint"
   }
 }
